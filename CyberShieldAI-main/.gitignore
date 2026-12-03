@@ -1,0 +1,21 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.env.*
+!.env.example
+.zed
+
+# Local development artifacts
+.coverage
+htmlcov/
+*.watermark
+cookies.txt
+Thumbs.db
+Desktop.ini
+
+# Runtime telemetry may contain host and user data
+/data/events.jsonl
+/backend/data/events.jsonl

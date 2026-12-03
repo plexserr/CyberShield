@@ -1,0 +1,9 @@
+From: Security Team <security@example.com>
+Reply-To: Security Team <security@example.com>
+Return-Path: <security@example.com>
+Authentication-Results: mx.example.com; spf=pass smtp.mailfrom=example.com; dkim=pass; dmarc=pass
+Subject: Monthly account activity summary
+To: analyst@example.net
+Content-Type: text/plain; charset="utf-8"
+
+Your monthly account activity summary is ready.

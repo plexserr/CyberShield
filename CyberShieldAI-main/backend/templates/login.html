@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CyberShieldAI | Login</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", sans-serif;
+      background: #0b1220;
+      color: #e5edf8;
+    }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 20px; }
+    main { width: min(100%, 420px); border: 1px solid #263449; border-radius: 12px; background: #111b2b; padding: 26px; }
+    h1 { margin: 0; font-size: 1.45rem; }
+    p { color: #9fb0c6; line-height: 1.5; }
+    label { display: block; margin: 16px 0 6px; color: #c1ccda; font-size: .9rem; }
+    input { width: 100%; border: 1px solid #365170; border-radius: 7px; background: #0b1220; color: #edf6ff; padding: 11px; font: inherit; }
+    button { width: 100%; margin-top: 20px; border: 1px solid #365170; border-radius: 7px; background: #193451; color: #edf6ff; padding: 11px; font: inherit; cursor: pointer; }
+    button:hover { background: #244568; }
+    .mode { display: inline-block; border-radius: 999px; background: #18395b; color: #a8d7ff; padding: 4px 9px; font-size: .8rem; }
+    .error { border: 1px solid #725f31; border-radius: 7px; background: #332b19; color: #f3dfa8; padding: 10px; }
+    .links { display: flex; justify-content: space-between; gap: 12px; margin-top: 22px; font-size: .88rem; }
+    a { color: #a8d7ff; }
+    .security { margin: 20px 0 0; font-size: .78rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>CyberShieldAI</h1>
+    <p><span class="mode">{{ mode_label }}</span></p>
+    <p>Sign in to view the dashboard and its local telemetry.</p>
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    <form method="post" action="{{ url_for('login') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="next" value="{{ next_path }}">
+      <label for="username">Username</label>
+      <input id="username" name="username" autocomplete="username" required autofocus>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+    </form>
+    <div class="links">
+      <a href="http://127.0.0.1:5000/login">Synthetic demo</a>
+      <a href="http://127.0.0.1:5001/login">Live telemetry</a>
+    </div>
+    <p class="security">Single shared demo account, not production authentication. Keep the service on 127.0.0.1 and do not expose it to a network.</p>
+  </main>
+</body>
+</html>

@@ -1,0 +1,3 @@
+Dec  3 09:00:00 DEMO-SERVER sshd[1122]: Accepted publickey for analyst from 198.51.100.15 port 51000
+Dec  3 09:01:00 DEMO-SERVER systemd[1]: Started scheduled task inventory check
+Dec  3 09:02:00 DEMO-SERVER powershell[2211]: Command completed: Get-Process

@@ -1,0 +1,7 @@
+Aug  3 09:58:02 WIN-HOST01 sshd[4521]: Failed password for admin from 203.0.113.45 port 51422
+Aug  3 09:58:11 WIN-HOST01 sshd[4521]: Failed password for admin from 203.0.113.45 port 51423
+Aug  3 09:58:20 WIN-HOST01 sshd[4521]: Failed password for admin from 203.0.113.45 port 51424
+Aug  3 09:59:47 WIN-HOST01 powershell[7788]: Command executed with flags -enc -nop -w hidden
+Aug  3 10:00:03 WIN-HOST01 taskeng[3301]: New scheduled task created: UpdateCheckTask
+Aug  3 10:01:15 WIN-HOST01 explorer[1122]: winword.exe spawned cmd.exe
+This line has no recognizable structure at all and should fall back to plain text parsing

@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title>CyberShieldAI | {{ dashboard_label }}</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", sans-serif;
+      background: #0b1220;
+      color: #e5edf8;
+      font-synthesis: none;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; padding: 22px clamp(18px, 4vw, 56px);
+      border-bottom: 1px solid #263449; background: #111b2b;
+    }
+    h1 { margin: 0; font-size: 1.35rem; letter-spacing: .02em; }
+    h2 { margin: 0 0 14px; font-size: 1rem; }
+    p { color: #9fb0c6; }
+    .subhead { margin: 5px 0 0; font-size: .88rem; }
+    .connection { display: flex; align-items: center; gap: 12px; color: #a9bad0; font-size: .85rem; }
+    button {
+      border: 1px solid #365170; border-radius: 7px; background: #193451;
+      color: #edf6ff; padding: 8px 13px; font: inherit; cursor: pointer;
+    }
+    button:hover { background: #244568; }
+    button:disabled { opacity: .6; cursor: wait; }
+    select {
+      border: 1px solid #365170; border-radius: 7px; background: #111b2b;
+      color: #edf6ff; padding: 8px; font: inherit;
+    }
+    main { max-width: 1500px; margin: auto; padding: 24px clamp(18px, 4vw, 56px) 48px; }
+    .notice {
+      margin-bottom: 20px; border: 1px solid #725f31; border-radius: 8px;
+      background: #332b19; color: #f3dfa8; padding: 11px 14px; font-size: .9rem;
+    }
+    .summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .metric, .panel { border: 1px solid #263449; border-radius: 10px; background: #111b2b; }
+    .metric { padding: 17px; }
+    .metric span { color: #9fb0c6; font-size: .85rem; }
+    .metric strong { display: block; margin-top: 7px; font-size: 1.65rem; }
+    .ai-summary { margin-bottom: 20px; }
+    .ai-summary-content { margin: 12px 0 0; white-space: pre-wrap; line-height: 1.55; }
+    .ai-summary-meta { color: #8193aa; font-size: .8rem; }
+    .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+    .panel { min-width: 0; padding: 17px; }
+    .panel.events { grid-column: 1 / -1; }
+    .panel-heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+    .panel-heading span { color: #8193aa; font-size: .78rem; }
+    .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+    .incident-evidence { margin: 10px 0 0 12px; padding-left: 12px; border-left: 2px solid #365170; }
+    .items { display: grid; gap: 9px; }
+    .item { border-top: 1px solid #233147; padding-top: 10px; min-width: 0; }
+    .item:first-child { border-top: 0; padding-top: 0; }
+    .item-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 600; }
+    .item-meta { margin-top: 4px; color: #91a3ba; font-size: .8rem; }
+    .item-detail { margin-top: 6px; color: #c1ccda; font-size: .84rem; overflow-wrap: anywhere; }
+    .badge { display: inline-block; border-radius: 999px; padding: 3px 8px; font-size: .72rem; font-weight: 700; }
+    .Critical, .High { background: #54272d; color: #ffb6b9; }
+    .Medium { background: #55421f; color: #ffe09a; }
+    .Low { background: #1d453a; color: #a7edcf; }
+    .Unflagged { background: #29364a; color: #c1ccda; }
+    .synthetic { background: #18395b; color: #a8d7ff; }
+    .simulated-safe { background: #1d453a; color: #a7edcf; }
+    .simulated-suspicious { background: #54272d; color: #ffb6b9; }
+    .empty { color: #91a3ba; font-size: .88rem; }
+    footer { padding-top: 18px; color: #72849b; font-size: .78rem; text-align: center; }
+    @media (max-width: 760px) {
+      header { align-items: flex-start; flex-direction: column; }
+      .columns { grid-template-columns: 1fr; }
+      .panel.events { grid-column: auto; }
+      .summary { gap: 8px; }
+      .metric { padding: 12px; }
+      .metric strong { font-size: 1.35rem; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>CyberShieldAI</h1>
+      <p class="subhead">{{ dashboard_label }}</p>
+    </div>
+    <div class="connection">
+      <span id="status">Connecting to local API…</span>
+      <button id="refresh" type="button">Refresh</button>
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit">Log out</button>
+      </form>
+    </div>
+  </header>
+  <main>
+    <div class="notice">
+      {% if demo_mode %}
+      Synthetic live simulation. Safe and suspicious examples are generated on a timer; records are clearly marked `SYNTHETIC LIVE:`. No processes are run and no network connections are made.
+      <a href="{{ alternate_dashboard_url }}">Open live dashboard</a>
+      {% else %}
+      Live telemetry dashboard. Collection may be incomplete when sources lack permissions; verify context before treating a heuristic match as malicious.
+      <a href="{{ alternate_dashboard_url }}">Open synthetic fallback</a>
+      {% endif %}
+    </div>
+    {% if demo_mode %}
+    <article class="panel ai-summary" aria-labelledby="ai-summary-title">
+      <div class="panel-heading">
+        <div>
+          <h2 id="ai-summary-title">Synthetic demo summary</h2>
+          <span>Creates a fabricated narrative from synthetic-live events only.</span>
+        </div>
+        <button id="generate-summary" type="button">Generate demo summary</button>
+      </div>
+      <div id="ai-summary-result" class="ai-summary-content empty" aria-live="polite">
+        No external AI service is needed; the summary is a template-based demo.
+      </div>
+      <div id="ai-summary-meta" class="ai-summary-meta"></div>
+      <p class="ai-summary-meta">This fabricated demo narrative is not an AI analysis or security verdict and never changes rule severity.</p>
+    </article>
+    {% endif %}
+    <section class="summary" aria-label="Dashboard totals">
+      <div class="metric"><span>Recent events</span><strong id="event-count">—</strong></div>
+      <div class="metric"><span>Recent alerts</span><strong id="alert-count">—</strong></div>
+      <div class="metric"><span>Open incidents</span><strong id="incident-count">—</strong></div>
+    </section>
+    <section class="columns">
+      <article class="panel">
+        <div class="panel-heading"><h2>Recent alerts</h2><span>Polled from /api/alerts</span></div>
+        <div class="filters" aria-label="Alert filters">
+          <label for="alert-source" class="empty">Source</label>
+          <select id="alert-source" aria-label="Filter alerts by source">
+            <option value="">All sources</option>
+            <option>process</option><option>network</option><option>eventlog</option>
+            <option>filesystem</option><option>upload_log</option><option>upload_url</option><option>upload_email</option>
+          </select>
+          <label for="alert-severity" class="empty">Severity</label>
+          <select id="alert-severity" aria-label="Filter alerts by severity">
+            <option value="">All severities</option>
+            <option>Critical</option><option>High</option><option>Medium</option><option>Low</option>
+          </select>
+        </div>
+        <div class="items" id="alerts"><p class="empty">Loading alerts…</p></div>
+      </article>
+      <article class="panel">
+        <div class="panel-heading"><h2>Open incidents</h2><span>Polled from /api/incidents</span></div>
+        <div class="items" id="incidents"><p class="empty">Loading incidents…</p></div>
+      </article>
+      <article class="panel events">
+        <div class="panel-heading"><h2>Recent events</h2><span>Severity comes from matching rule alerts; no match does not mean safe.</span></div>
+        <div class="filters" aria-label="Event filters">
+          <label for="event-source" class="empty">Source</label>
+          <select id="event-source" aria-label="Filter events by source">
+            <option value="">All sources</option>
+            <option>process</option><option>network</option><option>eventlog</option>
+            <option>filesystem</option><option>upload_log</option><option>upload_url</option><option>upload_email</option>
+          </select>
+        </div>
+        <div class="items" id="events"><p class="empty">Loading events…</p></div>
+      </article>
+    </section>
+    <footer>Refreshes every 5 seconds · bound to 127.0.0.1 · local demo login required</footer>
+  </main>
+  <script>
+    const demoMode = {{ demo_mode|tojson }};
+    const statusNode = document.getElementById("status");
+    const refreshButton = document.getElementById("refresh");
+    const summaryButton = document.getElementById("generate-summary");
+    let refreshInProgress = false;
+
+    function addText(parent, tag, text, className) {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      if (className) node.className = className;
+      parent.appendChild(node);
+      return node;
+    }
+
+    function resetList(id, emptyText) {
+      const list = document.getElementById(id);
+      list.replaceChildren();
+      if (emptyText) addText(list, "p", emptyText, "empty");
+      return list;
+    }
+
+    function dateText(value) {
+      if (!value) return "Time unavailable";
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+    }
+
+    function renderAlerts(alerts) {
+      const emptyText = demoMode
+        ? "No alerts recorded."
+        : "No live alerts yet. Severity is shown when a detection rule fires.";
+      const list = resetList("alerts", alerts.length ? "" : emptyText);
+      for (const alert of alerts) {
+        const item = document.createElement("div");
+        item.className = "item";
+        const title = document.createElement("div");
+        title.className = "item-title";
+        addText(title, "span", alert.rule_name || alert.rule_id || "Detection");
+        addText(title, "span", alert.severity || "Unknown", `badge ${alert.severity || ""}`);
+        if (alert.event?.raw?.startsWith("SYNTHETIC LIVE:")) {
+          addText(title, "span", "SYNTHETIC LIVE", "badge synthetic");
+        } else if (alert.event?.raw?.startsWith("SYNTHETIC DEMO:")) {
+          addText(title, "span", "SYNTHETIC DEMO", "badge synthetic");
+        }
+        item.appendChild(title);
+        addText(item, "div", `${alert.event?.source || "unknown"} · ${dateText(alert.event?.timestamp || alert.created_at)}`, "item-meta");
+        addText(item, "div", alert.reason || "No details provided.", "item-detail");
+        if (alert.mitre) addText(item, "div", `${alert.mitre.technique_id} · ${alert.mitre.technique_name} (${alert.mitre.tactic})`, "item-meta");
+        list.appendChild(item);
+      }
+    }
+
+    function renderIncidents(incidents) {
+      const emptyText = demoMode
+        ? "No open incidents."
+        : "No live incidents yet. Incidents appear when alerts are correlated.";
+      const list = resetList("incidents", incidents.length ? "" : emptyText);
+      for (const incident of incidents) {
+        const item = document.createElement("div");
+        item.className = "item";
+        addText(item, "div", `${incident.host || "Unknown host"} · ${incident.alert_count || 0} alert(s)`, "item-title");
+        addText(item, "div", `${dateText(incident.first_seen)} → ${dateText(incident.last_seen)}`, "item-meta");
+        const evidence = document.createElement("div");
+        evidence.className = "incident-evidence";
+        const button = addText(item, "button", "View alert evidence");
+        button.type = "button";
+        button.setAttribute("aria-expanded", "false");
+        button.addEventListener("click", async () => {
+          if (evidence.childElementCount) {
+            evidence.replaceChildren();
+            button.textContent = "View alert evidence";
+            button.setAttribute("aria-expanded", "false");
+            return;
+          }
+          button.disabled = true;
+          button.textContent = "Loading evidence…";
+          try {
+            const response = await fetch(`/api/alerts?incident_id=${encodeURIComponent(incident.incident_id)}&limit=100`);
+            if (!response.ok) throw new Error("Could not load incident evidence.");
+            const alerts = await response.json();
+            if (!alerts.length) addText(evidence, "p", "No linked alerts were returned.", "empty");
+            for (const alert of alerts) {
+              const row = document.createElement("div");
+              row.className = "item";
+              addText(row, "div", `${alert.rule_name || alert.rule_id} · ${alert.severity || "Unknown"}`, "item-title");
+              addText(row, "div", alert.reason || "No details provided.", "item-detail");
+              evidence.appendChild(row);
+            }
+            button.textContent = "Hide alert evidence";
+            button.setAttribute("aria-expanded", "true");
+          } catch (error) {
+            addText(evidence, "p", error.message, "empty");
+            button.textContent = "Retry evidence";
+          } finally {
+            button.disabled = false;
+          }
+        });
+        item.appendChild(evidence);
+        list.appendChild(item);
+      }
+    }
+
+    function renderEvents(events, alerts) {
+      const list = resetList("events", events.length ? "" : "No events recorded.");
+      const severityRank = {Low: 1, Medium: 2, High: 3, Critical: 4};
+      const severityByEventId = new Map();
+      for (const alert of alerts) {
+        const eventId = alert.event?.event_id;
+        if (!eventId || !severityRank[alert.severity]) continue;
+        const currentSeverity = severityByEventId.get(eventId);
+        if (!currentSeverity || severityRank[alert.severity] > severityRank[currentSeverity]) {
+          severityByEventId.set(eventId, alert.severity);
+        }
+      }
+
+      for (const event of events) {
+        const item = document.createElement("div");
+        item.className = "item";
+        const title = document.createElement("div");
+        title.className = "item-title";
+        addText(title, "span", `${event.source || "unknown"} · ${event.type || "event"}`);
+        const severity = severityByEventId.get(event.event_id);
+        const syntheticLive = event.raw?.startsWith("SYNTHETIC LIVE:");
+        if (syntheticLive) {
+          addText(title, "span", "SYNTHETIC LIVE", "badge synthetic");
+          const classification = event.details?.demo_classification;
+          if (classification === "safe") {
+            addText(title, "span", "Simulated safe · No rule match", "badge simulated-safe");
+          } else if (classification === "suspicious") {
+            addText(
+              title,
+              "span",
+              severity ? `Simulated suspicious · ${severity}` : "Simulated suspicious · No rule match",
+              "badge simulated-suspicious"
+            );
+          }
+        } else {
+          addText(
+            title,
+            "span",
+            severity ? `Suspicious · ${severity}` : "No rule match",
+            `badge ${severity || "Unflagged"}`
+          );
+          if (event.raw?.startsWith("SYNTHETIC DEMO:")) {
+            addText(title, "span", "SYNTHETIC DEMO", "badge synthetic");
+          }
+        }
+        item.appendChild(title);
+        addText(item, "div", `${event.host || "Unknown host"} · ${dateText(event.timestamp)}`, "item-meta");
+        addText(item, "div", JSON.stringify(event.details || {}), "item-detail");
+        list.appendChild(item);
+      }
+    }
+
+    async function refreshDashboard() {
+      if (refreshInProgress) return;
+      refreshInProgress = true;
+      refreshButton.disabled = true;
+      statusNode.textContent = "Refreshing…";
+      try {
+        const eventParams = new URLSearchParams({limit: "50"});
+        const eventSource = document.getElementById("event-source").value;
+        if (eventSource) eventParams.set("source", eventSource);
+        const alertParams = new URLSearchParams({limit: "50"});
+        const alertSource = document.getElementById("alert-source").value;
+        const alertSeverity = document.getElementById("alert-severity").value;
+        if (alertSource) alertParams.set("source", alertSource);
+        if (alertSeverity) alertParams.set("severity", alertSeverity);
+        const [eventsResponse, alertsResponse, incidentsResponse, eventAlertsResponse] = await Promise.all([
+          fetch(`/api/events?${eventParams}`),
+          fetch(`/api/alerts?${alertParams}`),
+          fetch("/api/incidents?limit=50&status=open"),
+          fetch("/api/alerts?limit=1000")
+        ]);
+        if (![eventsResponse, alertsResponse, incidentsResponse, eventAlertsResponse].every(response => response.ok)) {
+          throw new Error("The API returned an unsuccessful response.");
+        }
+        const [events, alerts, incidents, eventAlerts] = await Promise.all([
+          eventsResponse.json(), alertsResponse.json(), incidentsResponse.json(), eventAlertsResponse.json()
+        ]);
+        document.getElementById("event-count").textContent = events.length;
+        document.getElementById("alert-count").textContent = alerts.length;
+        document.getElementById("incident-count").textContent = incidents.length;
+        renderEvents(events, eventAlerts);
+        renderAlerts(alerts);
+        renderIncidents(incidents);
+        statusNode.textContent = `${demoMode ? "Synthetic" : "Live"} feed connected · updated ${new Date().toLocaleTimeString()}`;
+      } catch (error) {
+        statusNode.textContent = `API unavailable · ${error.message}`;
+      } finally {
+        refreshButton.disabled = false;
+        refreshInProgress = false;
+      }
+    }
+
+    refreshButton.addEventListener("click", refreshDashboard);
+    if (summaryButton) {
+      summaryButton.addEventListener("click", async () => {
+        const resultNode = document.getElementById("ai-summary-result");
+        const metaNode = document.getElementById("ai-summary-meta");
+        summaryButton.disabled = true;
+        resultNode.textContent = "Generating a local summary…";
+        metaNode.textContent = "";
+        try {
+          const response = await fetch("/api/synthetic/summary", {
+            method: "POST",
+            headers: {
+              "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content
+            }
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || "Could not generate summary.");
+          resultNode.textContent = result.summary;
+          metaNode.textContent = `Summary type: ${result.model} · ${result.events_summarized} synthetic events · ${result.alerts_summarized} rule alerts`;
+        } catch (error) {
+          resultNode.textContent = error.message;
+          metaNode.textContent = "This summary is generated from synthetic demo records only.";
+        } finally {
+          summaryButton.disabled = false;
+        }
+      });
+    }
+    for (const filter of document.querySelectorAll(".filters select")) {
+      filter.addEventListener("change", refreshDashboard);
+    }
+    refreshDashboard();
+    window.setInterval(refreshDashboard, 5000);
+  </script>
+</body>
+</html>

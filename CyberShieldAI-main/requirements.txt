@@ -1,0 +1,7 @@
+flask
+flask-socketio
+psutil
+pywin32
+watchdog
+pyyaml
+pymongo

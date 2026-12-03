@@ -1,0 +1,402 @@
+# CyberShieldAI Detection Rules — heuristic rules, corpus validation ongoing
+#
+# Targets the ACTUAL Phase 1 event schema (see backend/schema.py):
+#   {
+#     "event_id": "uuid4 string",           <- unique ID of THIS event
+#     "timestamp": "ISO 8601 UTC",
+#     "source": "process|network|eventlog|filesystem|upload_log|upload_url|upload_email",
+#     "type": "process_start|process_end|connection|file_created|file_modified|
+#              file_deleted|file_moved|eventlog_entry|log_line|url_check|email_header",
+#     "host": "machine hostname",
+#     "details": { ... type-specific fields, see table below ... },
+#     "raw": "original raw string, or null"
+#   }
+#
+# ⚠️ NAME COLLISION WARNING:
+#   Top-level "event_id"        = UUID of this normalized event (every source has this)
+#   details.event_id (eventlog) = the WINDOWS numeric event ID (e.g. 4625, 4698)
+#   These are unrelated. Eventlog rules must always use "details.event_id".
+#
+# details fields by source/type (from Phase 1 README §3):
+#   process   / process_start,process_end : pid, ppid, name, parent_name, username, exe, cmdline, created
+#   network   / connection                : pid, process_name, local_addr, remote_addr, status
+#   filesystem/ file_created,file_modified,
+#               file_deleted,file_moved   : path, is_directory, dest_path (moved only)
+#   eventlog  / eventlog_entry            : event_id, source_name, event_type, time_generated,
+#                                            category, computer_name, log_type
+#   upload_log/ log_line                  : varies — syslog fields (log_timestamp, log_host,
+#                                            process, pid, message) or raw message
+#   upload_url/ url_check                 : url, hostname, risk_score (0-100),
+#                                            severity (Low/Medium/High/Critical), reasons (list)
+#   upload_email/ email_header            : subject, from, reply_to, return_path, from_domain,
+#                                            reply_domain, risk_score, severity, reasons
+#
+# Rule fields:
+#   id            unique rule identifier, e.g. R001
+#   name          short human name
+#   description   one-line explanation for the report/docs
+#   source        one of the source values above, or "any"
+#   types         list of event.type values this rule applies to (optional — omit to match all types for that source)
+#   match_all     true = ALL conditions must pass (AND). false = ANY condition passing is enough (OR).
+#   conditions    list of { field, operator, value }
+#     field:      dot-path into the event doc — "details.name", "details.severity", "type", "host", etc.
+#     operator:   equals | not_equals | contains | icontains | regex | in | not_in
+#                 | gt | gte | lt | lte | exists | not_exists
+#   severity      Low | Medium | High | Critical
+#   mitre         { technique_id, technique_name, tactic } or null when the event lacks
+#                 enough behavioral context for a defensible ATT&CK association. Non-null
+#                 mappings were checked against Enterprise ATT&CK STIX 20.1.
+#   reason        human-readable template. Supports {dot.path} tokens resolved against the event.
+
+rules:
+
+  # --- Example 1: process lineage attack (proves details.parent_name / details.name work) ---
+  - id: R001
+    name: Office App Spawns Command Interpreter
+    description: A Microsoft Office process spawned cmd.exe or powershell.exe.
+    source: process
+    types: [process_start]
+    match_all: true
+    conditions:
+      - field: details.parent_name
+        operator: in
+        value: [winword.exe, excel.exe, powerpnt.exe, outlook.exe]
+      - field: details.name
+        operator: in
+        value: [cmd.exe, powershell.exe, powershell_ise.exe]
+    severity: Critical
+    mitre: { technique_id: T1059, technique_name: Command and Scripting Interpreter, tactic: Execution }
+    reason: "{details.parent_name} spawned {details.name} (pid {details.pid}, host {host})"
+
+  # --- Example 2: eventlog rule (proves details.event_id / details.log_type, avoids the collision) ---
+  - id: R002
+    name: Failed Logon Attempt
+    description: Windows Security log recorded a failed logon; repeated attempts are correlated later.
+    source: eventlog
+    types: [eventlog_entry]
+    match_all: true
+    conditions:
+      - field: details.log_type
+        operator: equals
+        value: Security
+      - field: details.event_id
+        operator: equals
+        value: 4625
+    severity: Medium
+    mitre: null
+    reason: "Failed logon recorded on {host} (Windows Event ID 4625)"
+
+  # --- Example 3: escalate an already-scored upload artifact instead of re-deriving risk ---
+  - id: R003
+    name: High/Critical Risk URL Submitted
+    description: Escalates URLs already scored High or Critical by the url_analyzer, rather than re-scoring.
+    source: upload_url
+    types: [url_check]
+    match_all: true
+    conditions:
+      - field: details.severity
+        operator: in
+        value: [High, Critical]
+    severity: High
+    mitre: null
+    reason: "Submitted URL {details.url} flagged {details.severity} by analyzer: {details.reasons}"
+
+  # --- LOLBins / proxy execution ---
+  - id: R004
+    name: Mshta Proxy Execution
+    description: mshta.exe was started with a remote or inline script source.
+    source: process
+    types: [process_start]
+    match_all: true
+    conditions:
+      - field: details.name
+        operator: in
+        value: [mshta.exe]
+      - field: details.cmdline
+        operator: regex
+        value: '(?i)(https?://|javascript:|vbscript:)'
+    severity: High
+    mitre: { technique_id: T1218.005, technique_name: Mshta, tactic: Stealth }
+    reason: "mshta.exe started on {host} (pid {details.pid}): {details.cmdline}"
+
+  - id: R005
+    name: Rundll32 Proxy Execution
+    description: rundll32.exe was started with a scriptlet or inline script argument.
+    source: process
+    types: [process_start]
+    match_all: true
+    conditions:
+      - field: details.name
+        operator: in
+        value: [rundll32.exe]
+      - field: details.cmdline
+        operator: regex
+        value: '(?i)(javascript:|vbscript:|scrobj\.dll)'
+    severity: High
+    mitre: { technique_id: T1218.011, technique_name: Rundll32, tactic: Stealth }
+    reason: "rundll32.exe started on {host} (pid {details.pid}): {details.cmdline}"
+
+  - id: R006
+    name: Certutil Download Utility
+    description: certutil.exe was used to download file content.
+    source: process
+    types: [process_start]
+    match_all: true
+    conditions:
+      - field: details.name
+        operator: in
+        value: [certutil.exe]
+      - field: details.cmdline
+        operator: regex
+        value: '(?i)-urlcache.*\s-f\s'
+    severity: High
+    mitre: { technique_id: T1105, technique_name: Ingress Tool Transfer, tactic: Command and Control }
+    reason: "certutil.exe downloaded content on {host} (pid {details.pid}): {details.cmdline}"
+
+  - id: R021
+    name: Certutil Decode Utility
+    description: certutil.exe was used to decode file content.
+    source: process
+    types: [process_start]
+    match_all: true
+    conditions:
+      - field: details.name
+        operator: in
+        value: [certutil.exe]
+      - field: details.cmdline
+        operator: regex
+        value: '(?i)(^|\s)-decode(hex)?(\s|$)'
+    severity: Medium
+    mitre: { technique_id: T1140, technique_name: Deobfuscate/Decode Files or Information, tactic: Stealth }
+    reason: "certutil.exe decoded content on {host} (pid {details.pid}): {details.cmdline}"
+
+  - id: R007
+    name: WMIC Execution Utility
+    description: wmic.exe was used for remote execution or process creation.
+    source: process
+    types: [process_start]
+    match_all: true
+    conditions:
+      - field: details.name
+        operator: in
+        value: [wmic.exe]
+      - field: details.cmdline
+        operator: regex
+        value: '(?i)(process\s+call\s+create|/node:)'
+    severity: Medium
+    mitre: { technique_id: T1047, technique_name: Windows Management Instrumentation, tactic: Execution }
+    reason: "wmic.exe started on {host} (pid {details.pid}): {details.cmdline}"
+
+  # --- Persistence ---
+  - id: R008
+    name: Scheduled Task Command
+    description: schtasks.exe was used to create or modify a scheduled task.
+    source: process
+    types: [process_start]
+    match_all: true
+    conditions:
+      - field: details.name
+        operator: in
+        value: [schtasks.exe]
+      - field: details.cmdline
+        operator: regex
+        value: '(?i)\bschtasks(?:\.exe)?["]?\s+/(create|change)(?:\s|$)'
+    severity: High
+    mitre: { technique_id: T1053.005, technique_name: Scheduled Task, tactic: Persistence }
+    reason: "Scheduled-task command started on {host}: {details.cmdline}"
+
+  - id: R009
+    name: Scheduled Task Created
+    description: Windows recorded creation of a scheduled task.
+    source: eventlog
+    types: [eventlog_entry]
+    match_all: true
+    conditions:
+      - field: details.log_type
+        operator: equals
+        value: Security
+      - field: details.event_id
+        operator: equals
+        value: 4698
+    severity: High
+    mitre: { technique_id: T1053.005, technique_name: Scheduled Task, tactic: Persistence }
+    reason: "Windows Event ID 4698 recorded a new scheduled task on {host}"
+
+  - id: R010
+    name: Registry Run Key Modification
+    description: reg.exe was invoked against a CurrentVersion Run persistence key.
+    source: process
+    types: [process_start]
+    match_all: true
+    conditions:
+      - field: details.name
+        operator: in
+        value: [reg.exe]
+      - field: details.cmdline
+        operator: icontains
+        value: "currentversion\\run"
+      - field: details.cmdline
+        operator: regex
+        value: '(?i)(^|\s)(add|delete)(\s|$)'
+    severity: High
+    mitre: { technique_id: T1547.001, technique_name: Registry Run Keys / Startup Folder, tactic: Persistence }
+    reason: "Registry Run-key command started on {host}: {details.cmdline}"
+
+  # --- Stealth, defense impairment, and account manipulation ---
+  - id: R011
+    name: Windows Security Log Cleared
+    description: The Windows Security log was cleared.
+    source: eventlog
+    types: [eventlog_entry]
+    match_all: true
+    conditions:
+      - field: details.log_type
+        operator: equals
+        value: Security
+      - field: details.event_id
+        operator: equals
+        value: 1102
+    severity: Critical
+    mitre: { technique_id: T1685.005, technique_name: Clear Windows Event Logs, tactic: Defense Impairment }
+    reason: "Windows Security log was cleared on {host} (Event ID 1102)"
+
+  - id: R012
+    name: Microsoft Defender Configuration Changed
+    description: A Microsoft Defender configuration-change event was recorded.
+    source: eventlog
+    types: [eventlog_entry]
+    match_all: true
+    conditions:
+      - field: details.source_name
+        operator: equals
+        value: Microsoft-Windows-Windows Defender
+      - field: details.event_id
+        operator: equals
+        value: 5007
+    severity: High
+    mitre: null
+    reason: "Microsoft Defender configuration changed on {host} (Event ID 5007)"
+
+  - id: R013
+    name: Local User Account Created
+    description: Windows Security logged the creation of a user account.
+    source: eventlog
+    types: [eventlog_entry]
+    match_all: true
+    conditions:
+      - field: details.log_type
+        operator: equals
+        value: Security
+      - field: details.event_id
+        operator: equals
+        value: 4720
+    severity: High
+    mitre: { technique_id: T1136.001, technique_name: Local Account, tactic: Persistence }
+    reason: "A local user account was created on {host} (Event ID 4720)"
+
+  # --- Filesystem and network indicators ---
+  - id: R014
+    name: Double-Extension Executable Dropped
+    description: A file masquerades as a document or archive while ending in .exe.
+    source: filesystem
+    types: [file_created, file_modified, file_moved]
+    match_all: true
+    conditions:
+      - field: details.path
+        operator: regex
+        value: "(?i)\\.(pdf|doc|docx|xls|xlsx|zip)\\.exe$"
+    severity: High
+    mitre: { technique_id: T1036.007, technique_name: Double File Extension, tactic: Stealth }
+    reason: "Possible double-extension executable observed on {host}: {details.path}"
+
+  - id: R015
+    name: Connection to Common C2 Port
+    description: A connection targets a common C2 port; verify destination and process because ports alone are weak indicators.
+    source: network
+    types: [connection]
+    match_all: true
+    conditions:
+      - field: details.remote_addr
+        operator: regex
+        value: '(?i)^(?!127\.0\.0\.1:)(?!::1:).*:(4444|1337|6667|31337)$'
+    severity: Medium
+    mitre: null
+    reason: "{details.process_name} connected from {details.local_addr} to suspicious port at {details.remote_addr}"
+
+  # --- Uploaded logs ---
+  - id: R016
+    name: SSH Failed Password in Uploaded Log
+    description: An uploaded log contains an SSH failed-password message.
+    source: upload_log
+    types: [log_line]
+    match_all: true
+    conditions:
+      - field: details.message
+        operator: icontains
+        value: "failed password"
+    severity: Medium
+    mitre: null
+    reason: "Failed-password message in uploaded log from {details.log_host}: {details.message}"
+
+  - id: R017
+    name: Encoded PowerShell in Uploaded Log
+    description: An uploaded log records PowerShell launched with encoded-command flags.
+    source: upload_log
+    types: [log_line]
+    match_all: true
+    conditions:
+      - field: details.process
+        operator: icontains
+        value: powershell
+      - field: details.message
+        operator: regex
+        value: "(?i)(-enc|-encodedcommand)"
+    severity: High
+    mitre: { technique_id: T1059.001, technique_name: PowerShell, tactic: Execution }
+    reason: "Encoded PowerShell command in uploaded log from {details.log_host}: {details.message}"
+
+  - id: R018
+    name: Scheduled Task Creation in Uploaded Log
+    description: An uploaded log reports a newly created scheduled task.
+    source: upload_log
+    types: [log_line]
+    match_all: true
+    conditions:
+      - field: details.message
+        operator: icontains
+        value: "scheduled task created"
+    severity: High
+    mitre: { technique_id: T1053.005, technique_name: Scheduled Task, tactic: Persistence }
+    reason: "Scheduled-task creation in uploaded log from {details.log_host}: {details.message}"
+
+  # --- Uploaded email ---
+  - id: R019
+    name: High-Risk Email Submitted
+    description: Escalates an email already rated High or Critical by the header analyzer.
+    source: upload_email
+    types: [email_header]
+    match_all: true
+    conditions:
+      - field: details.severity
+        operator: in
+        value: [High, Critical]
+    severity: High
+    mitre: { technique_id: T1566, technique_name: Phishing, tactic: Initial Access }
+    reason: "Submitted email '{details.subject}' flagged {details.severity}: {details.reasons}"
+
+  - id: R020
+    name: Phishing-Themed Email Subject
+    description: An uploaded email subject contains urgent account-verification language requiring both urgency/verification terms AND account/credential terms.
+    source: upload_email
+    types: [email_header]
+    match_all: true
+    conditions:
+      - field: details.subject
+        operator: regex
+        value: "(?i)(urgent|verify)"
+      - field: details.subject
+        operator: regex
+        value: "(?i)(account|password)"
+    severity: Medium
+    mitre: null
+    reason: "Phishing-themed email subject from {details.from}: {details.subject}"

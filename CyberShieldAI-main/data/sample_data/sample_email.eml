@@ -1,0 +1,18 @@
+From: "PayPal Support" <security@paypa1-verify.ru>
+Reply-To: billing@totally-legit-refunds.ru
+Return-Path: <bounce@totally-legit-refunds.ru>
+Authentication-Results: mx.google.com; spf=fail smtp.mailfrom=totally-legit-refunds.ru; dkim=none; dmarc=fail
+Subject: Urgent: Your account has been limited
+To: victim@example.com
+Content-Type: text/plain; charset="utf-8"
+
+Dear Customer,
+
+We noticed unusual activity on your account. Please verify your details
+immediately by clicking the link below or your account will be suspended
+within 24 hours.
+
+http://192.168.1.5/login-secure-update-paypal
+
+Thank you,
+PayPal Security Team
